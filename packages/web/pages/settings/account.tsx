@@ -35,6 +35,7 @@ import {
 import { TaskState } from '../../lib/networking/mutations/exportToIntegrationMutation'
 import { timeAgo } from '../../lib/textFormatting'
 import { Download, DownloadSimple } from '@phosphor-icons/react'
+import { fetchEndpoint } from '../../lib/appConfig'
 
 const ACCOUNT_LIMIT = 50_000
 
@@ -398,6 +399,9 @@ export default function Account(): JSX.Element {
               )}
             </form>
           </VStack>
+
+          <PasswordChangeSection />
+
           {/* 
           <DigestSection /> */}
 
@@ -834,6 +838,146 @@ const DigestSection = (): JSX.Element => {
           Enable Digest
         </Button>
       )}
+    </VStack>
+  )
+}
+
+const PasswordChangeSection = (): JSX.Element => {
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [isUpdating, setIsUpdating] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const handleChangePassword = useCallback(async () => {
+    setError(null)
+
+    // Validation
+    if (!newPassword || newPassword.length < 8) {
+      setError('New password must be at least 8 characters')
+      return
+    }
+
+    if (newPassword !== confirmPassword) {
+      setError('New passwords do not match')
+      return
+    }
+
+    setIsUpdating(true)
+
+    try {
+      const response = await fetch(`${fetchEndpoint}/auth/change-password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        credentials: 'include',
+        body: JSON.stringify({
+          currentPassword,
+          newPassword,
+        }),
+      })
+
+      const data = await response.json()
+
+      if (response.ok && data.success) {
+        showSuccessToast('Password changed successfully')
+        setCurrentPassword('')
+        setNewPassword('')
+        setConfirmPassword('')
+      } else {
+        setError(data.message || 'Failed to change password')
+        showErrorToast(data.message || 'Failed to change password')
+      }
+    } catch (e) {
+      setError('An error occurred while changing password')
+      showErrorToast('An error occurred while changing password')
+    } finally {
+      setIsUpdating(false)
+    }
+  }, [currentPassword, newPassword, confirmPassword])
+
+  return (
+    <VStack
+      css={{
+        padding: '24px',
+        width: '100%',
+        height: '100%',
+        bg: '$grayBg',
+        gap: '5px',
+        borderRadius: '5px',
+      }}
+    >
+      <StyledLabel>Change Password</StyledLabel>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          handleChangePassword()
+        }}
+      >
+        <StyledText style="footnote" css={{ mt: '0px', mb: '10px' }}>
+          Current Password
+        </StyledText>
+        <FormInput
+          type="password"
+          placeholder="Current password"
+          value={currentPassword}
+          disabled={isUpdating}
+          onChange={(event) => {
+            setCurrentPassword(event.target.value)
+            setError(null)
+          }}
+        />
+
+        <StyledText style="footnote" css={{ mt: '15px', mb: '10px' }}>
+          New Password
+        </StyledText>
+        <FormInput
+          type="password"
+          placeholder="New password (min 8 characters)"
+          value={newPassword}
+          disabled={isUpdating}
+          onChange={(event) => {
+            setNewPassword(event.target.value)
+            setError(null)
+          }}
+        />
+
+        <StyledText style="footnote" css={{ mt: '15px', mb: '10px' }}>
+          Confirm New Password
+        </StyledText>
+        <FormInput
+          type="password"
+          placeholder="Confirm new password"
+          value={confirmPassword}
+          disabled={isUpdating}
+          onChange={(event) => {
+            setConfirmPassword(event.target.value)
+            setError(null)
+          }}
+        />
+
+        {error && (
+          <StyledText
+            style="error"
+            css={{ mt: '10px', mb: '10px', color: '$error' }}
+          >
+            {error}
+          </StyledText>
+        )}
+
+        <StyledText style="footnote" css={{ mt: '15px', mb: '20px' }}>
+          Your password must be at least 8 characters long.
+        </StyledText>
+
+        <Button
+          type="submit"
+          style="ctaDarkYellow"
+          disabled={isUpdating}
+        >
+          {isUpdating ? 'Updating...' : 'Change Password'}
+        </Button>
+      </form>
     </VStack>
   )
 }

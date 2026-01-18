@@ -779,5 +779,104 @@ export function authRouter() {
     }
   )
 
+  // Change password endpoint (for logged-in users)
+  router.options(
+    '/change-password',
+    cors<express.Request>({ ...corsConfig, maxAge: 600 })
+  )
+
+  router.post(
+    '/change-password',
+    cors<express.Request>(corsConfig),
+    async (req: express.Request, res: express.Response) => {
+      const { currentPassword, newPassword } = req.body
+
+      try {
+        // Get token from cookie or header
+        const token =
+          req.cookies.auth ||
+          req.header('Authorization')?.replace('Bearer ', '')
+
+        if (!token) {
+          return res.status(401).json({
+            error: 'UNAUTHORIZED',
+            message: 'You must be logged in to change your password',
+          })
+        }
+
+        // Verify token and get user ID
+        let claims
+        try {
+          claims = jwt.verify(token, env.server.jwtSecret) as { uid: string }
+        } catch (e) {
+          return res.status(401).json({
+            error: 'UNAUTHORIZED',
+            message: 'Invalid or expired session',
+          })
+        }
+
+        // Validate new password
+        if (!newPassword || newPassword.length < 8) {
+          return res.status(400).json({
+            error: 'INVALID_PASSWORD',
+            message: 'New password must be at least 8 characters',
+          })
+        }
+
+        // Get user from database
+        const user = await getRepository(User).findOneBy({ id: claims.uid })
+        if (!user) {
+          return res.status(404).json({
+            error: 'USER_NOT_FOUND',
+            message: 'User not found',
+          })
+        }
+
+        // If user has a password, verify current password
+        if (user.password) {
+          if (!currentPassword) {
+            return res.status(400).json({
+              error: 'CURRENT_PASSWORD_REQUIRED',
+              message: 'Current password is required',
+            })
+          }
+
+          const isValidPassword = await comparePassword(
+            currentPassword,
+            user.password
+          )
+          if (!isValidPassword) {
+            return res.status(400).json({
+              error: 'INVALID_CURRENT_PASSWORD',
+              message: 'Current password is incorrect',
+            })
+          }
+        }
+
+        // Hash and update password
+        const hashedPassword = await hashPassword(newPassword)
+        await appDataSource.transaction(async (entityManager) => {
+          await setClaims(entityManager, user.id)
+          await entityManager.getRepository(User).update(user.id, {
+            password: hashedPassword,
+          })
+        })
+
+        logger.info('Password changed successfully for user:', user.id)
+
+        return res.status(200).json({
+          success: true,
+          message: 'Password changed successfully',
+        })
+      } catch (e) {
+        logger.error('change-password exception:', e)
+        return res.status(500).json({
+          error: 'UNKNOWN',
+          message: 'An error occurred while changing password',
+        })
+      }
+    }
+  )
+
   return router
 }
